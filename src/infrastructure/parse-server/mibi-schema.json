@@ -519,7 +519,8 @@
       "meta": { "type": "String" },
       "sampleIds": { "type": "Array", "required": false },
       "sampleIdsAVV": { "type": "Array", "required": false },
-      "customerCopyFailed": { "type": "Boolean", "required": false }
+      "customerCopyFailed": { "type": "Boolean", "required": false },
+      "lastResultsReceived": { "type": "Date", "required": false }
     },
     "classLevelPermissions": {
       "find": { "*": true },

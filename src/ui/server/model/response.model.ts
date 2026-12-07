@@ -169,6 +169,9 @@ export interface OrderEntryDTO {
     sampleIds: string[];
     sampleIdsAVV: string[];
     results: string;
+    // When BfR results last arrived for a sample of this order; null while no
+    // results have arrived yet.
+    lastResultsReceived: Date | null;
 }
 
 export type ResultDataDTO = Record<string, ResultDataValueDTO>;

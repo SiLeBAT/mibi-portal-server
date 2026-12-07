@@ -2561,6 +2561,12 @@
           "results": {
             "type": "string",
             "description": "Result counter as shown in the order list, e.g. \"2 / 5\""
+          },
+          "lastResultsReceived": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "When BfR results last arrived for a sample of this order (\"Neueste Analyse-Ergebnisse\"); null while no results have arrived"
           }
         }
       },
