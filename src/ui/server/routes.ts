@@ -83,6 +83,13 @@ export function buildControllerRouter(
     router.post('/orders/samples-with-results', async (req, res) => {
         await orders.getSamplesWithResults(req, res);
     });
+    router.post('/orders/sample-sheet-links', async (req, res) => {
+        await orders.createSampleSheetLink(req, res);
+    });
+    // Addressed by file name only; see DefaultOrdersController.getSampleSheet.
+    router.get('/orders/sample-sheets/:fileName', async (req, res) => {
+        await orders.getSampleSheet(String(req.params.fileName), req, res);
+    });
     router.delete('/orders', async (req, res) => {
         await orders.deleteOrders(req, res);
     });

@@ -614,6 +614,135 @@
         }
       }
     },
+    "/orders/sample-sheet-links": {
+      "post": {
+        "tags": [
+          "Order"
+        ],
+        "summary": "Allow the browser to open the Probenbegleitschein of an order",
+        "operationId": "createSampleSheetLink",
+        "description": "Sets an HttpOnly cookie for the address GET /orders/sample-sheets/{linkName}, which then answers the PDF of this order. It is valid for 30 minutes and only for this order of this user. Whether the order belongs to the user is checked when the PDF is fetched.",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "description": "The order whose Probenbegleitschein is wanted",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "orderId",
+                  "linkName"
+                ],
+                "properties": {
+                  "orderId": {
+                    "type": "string"
+                  },
+                  "linkName": {
+                    "type": "string",
+                    "description": "The last segment of the address the PDF is opened under; must end in .pdf"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "successful operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "orderId": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Standard400ErrorResponse"
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedErrorResponse"
+          },
+          "500": {
+            "$ref": "#/components/responses/Standard500ErrorResponse"
+          }
+        }
+      }
+    },
+    "/orders/sample-sheets/{linkName}": {
+      "get": {
+        "tags": [
+          "Order"
+        ],
+        "summary": "Get the Probenbegleitschein of an order as PDF",
+        "operationId": "getSampleSheet",
+        "description": "Opened by the browser as a plain link, so it is authenticated by the cookie set by POST /orders/sample-sheet-links instead of an Authorization header. Recreates the Probenbegleitschein from the stored order; an order sent to several NRLs yields one PDF with one sheet per NRL. Answered inline under its real file name. Errors are answered as plain text, as the user sees them in the browser tab.",
+        "parameters": [
+          {
+            "name": "linkName",
+            "in": "path",
+            "required": true,
+            "description": "The name given to POST /orders/sample-sheet-links",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "successful operation",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The cookie for this address is missing, invalid or expired",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The order does not exist or does not belong to the user",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The PDF could not be created",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/orders/samples-with-results": {
       "post": {
         "tags": [

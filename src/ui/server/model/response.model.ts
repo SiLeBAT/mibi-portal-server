@@ -195,6 +195,14 @@ export interface SamplesWithResultsCollectionDTO {
     samples: SampleWithResultsDTO[];
 }
 
+// The Probenbegleitschein as answered by the createSampleSheetPdf cloud
+// function: the PDF travels base64 encoded inside the JSON result.
+export interface SampleSheetPdfDTO {
+    fileName: string;
+    type: string;
+    data: string;
+}
+
 export interface OrderDeletionResultDTO {
     deletedOrderCount: number;
 }
