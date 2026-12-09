@@ -55,6 +55,11 @@ export interface RedirectedCreateOrderListRequestDTO {
     readonly userEmail: string;
 }
 
+export interface RedirectedCreateSampleSheetPdfRequestDTO {
+    readonly orderId: string;
+    readonly userEmail: string;
+}
+
 export interface RedirectedGetSamplesWithResultsRequestDTO {
     readonly orderId: string;
     readonly userEmail: string;

@@ -21,6 +21,11 @@ import { UserService } from '../../../../app/authentication/model/user.model';
 import { OrdersController } from '../../model/controller.model';
 import { SERVER_ERROR_CODE } from '../../model/enums';
 import { SERVER_TYPES } from '../../server.types';
+import {
+    createSampleSheetLinkToken,
+    sampleSheetCookieName,
+    verifySampleSheetLinkToken
+} from '../sample-sheet-link';
 
 var mockReq = require('mock-express-request');
 var mockRes = require('mock-express-response');
@@ -235,7 +240,11 @@ describe('DefaultOrdersController', () => {
 
 const USER = { ...genericUser, uniqueId: 'user-1', email: 'owner@lab.de' };
 
-type Endpoint = 'getOrders' | 'getSamplesWithResults' | 'deleteOrders';
+type Endpoint =
+    | 'getOrders'
+    | 'getSamplesWithResults'
+    | 'createSampleSheetLink'
+    | 'deleteOrders';
 
 // The /orders routes are on the JWT middleware whitelist, so the controller
 // is the only place that authenticates these requests.
@@ -406,6 +415,198 @@ describe('DefaultOrdersController authorization', () => {
 
                 expect(res.statusCode).toBe(500);
             });
+        });
+    });
+
+    describe('Probenbegleitschein link', () => {
+        const PDF_BYTES = Buffer.from('%PDF-1.7 test');
+        const pdfResult = {
+            fileName: 'Proben Läbor.pdf',
+            type: 'application/pdf',
+            data: PDF_BYTES.toString('base64')
+        };
+        const linkToken = (orderId: string, userId = 'user-1') =>
+            createSampleSheetLinkToken(SERVER_CONFIG.jwtSecret, {
+                userId,
+                orderId
+            });
+        const cookieFor = (linkName: string, token: string) => ({
+            [sampleSheetCookieName(linkName)]: token
+        });
+
+        async function requestLink(body: object, authorization?: string) {
+            const req = new mockReq({
+                session: {},
+                headers: authorization ? { authorization } : {},
+                body
+            });
+            const res = new mockRes();
+            res.cookie = jest.fn();
+            await controller.createSampleSheetLink(req, res);
+            return res;
+        }
+
+        async function fetchSheet(
+            linkName: string,
+            cookies: Record<string, string>
+        ) {
+            const req = new mockReq({ cookies });
+            req.cookies = cookies;
+            const res = new mockRes();
+            await controller.getSampleSheet(linkName, req, res);
+            return res;
+        }
+
+        it('answers 401 for a link request without a login token', async () => {
+            const res = await requestLink({
+                orderId: 'order7',
+                linkName: 'Einsendung.pdf'
+            });
+
+            expect(res.statusCode).toBe(401);
+            expect(res.cookie).not.toHaveBeenCalled();
+        });
+
+        it.each([
+            {},
+            { orderId: 'order7' },
+            { orderId: '', linkName: 'Einsendung.pdf' },
+            { orderId: 'a;b=c', linkName: 'Einsendung.pdf' },
+            { orderId: 'order7', linkName: 'Einsendung.xlsx' },
+            { orderId: 'order7', linkName: '../x/Einsendung.pdf' },
+            { orderId: 'order7', linkName: 'x\\Einsendung.pdf' },
+            { orderId: 'order7', linkName: 'Ein\nsendung.pdf' }
+        ])('answers 400 for a link request with %p', async body => {
+            const res = await requestLink(
+                body,
+                bearer(signTestToken('user-1'))
+            );
+
+            expect(res.statusCode).toBe(400);
+            expect(res.cookie).not.toHaveBeenCalled();
+        });
+
+        it('gives the browser an HttpOnly cookie for the address of the PDF', async () => {
+            const res = await requestLink(
+                { orderId: 'order7', linkName: 'Einsendung (2).pdf' },
+                bearer(signTestToken('user-1'))
+            );
+
+            expect(res.statusCode).toBe(200);
+            expect(res.cookie).toHaveBeenCalledWith(
+                sampleSheetCookieName('Einsendung (2).pdf'),
+                expect.any(String),
+                expect.objectContaining({
+                    httpOnly: true,
+                    sameSite: 'lax',
+                    maxAge: 30 * 60 * 1000
+                })
+            );
+            const token = (res.cookie as jest.Mock).mock.calls[0][1];
+            expect(
+                verifySampleSheetLinkToken(SERVER_CONFIG.jwtSecret, token)
+            ).toEqual({ userId: 'user-1', orderId: 'order7' });
+        });
+
+        it("serves the PDF of the cookie's order for the cookie's user", async () => {
+            mockAxiosPost.mockResolvedValueOnce({
+                data: { result: pdfResult }
+            });
+
+            const res = await fetchSheet(
+                'Einsendung (2).pdf',
+                cookieFor('Einsendung (2).pdf', linkToken('order7'))
+            );
+
+            expect(mockAxiosPost).toHaveBeenCalledWith(
+                'functions/createSampleSheetPdf',
+                { orderId: 'order7', userEmail: 'owner@lab.de' }
+            );
+            expect(res.statusCode).toBe(200);
+            expect(res.getHeader('Content-Type')).toBe('application/pdf');
+            expect(res.getHeader('Content-Disposition')).toBe(
+                'inline; filename="Proben L_bor.pdf"; filename*=UTF-8\'\'Proben%20L%C3%A4bor.pdf'
+            );
+            expect(res.getHeader('Cache-Control')).toBe('private, no-store');
+            expect(res._getString()).toBe(PDF_BYTES.toString());
+        });
+
+        it('keeps PDFs opened under different addresses apart', async () => {
+            mockAxiosPost.mockResolvedValue({ data: { result: pdfResult } });
+            const cookies = {
+                ...cookieFor('Einsendung.pdf', linkToken('order7')),
+                ...cookieFor('Einsendung (2).pdf', linkToken('order8'))
+            };
+
+            await fetchSheet('Einsendung.pdf', cookies);
+            await fetchSheet('Einsendung (2).pdf', cookies);
+
+            expect(mockAxiosPost.mock.calls.map(c => c[1].orderId)).toEqual([
+                'order7',
+                'order8'
+            ]);
+        });
+
+        it('refuses without a cookie', async () => {
+            const res = await fetchSheet('Einsendung.pdf', {});
+
+            expect(res.statusCode).toBe(401);
+            expect(mockAxiosPost).not.toHaveBeenCalled();
+        });
+
+        it('refuses the cookie of another address', async () => {
+            const res = await fetchSheet(
+                'Andere.pdf',
+                cookieFor('Einsendung.pdf', linkToken('order7'))
+            );
+
+            expect(res.statusCode).toBe(401);
+            expect(mockAxiosPost).not.toHaveBeenCalled();
+        });
+
+        it('refuses a login token in the cookie', async () => {
+            const res = await fetchSheet(
+                'Einsendung.pdf',
+                cookieFor('Einsendung.pdf', signTestToken('user-1'))
+            );
+
+            expect(res.statusCode).toBe(401);
+            expect(mockAxiosPost).not.toHaveBeenCalled();
+        });
+
+        it('does not accept a link token as login token', async () => {
+            const res = await call('getOrders', bearer(linkToken('order7')));
+
+            expect(res.statusCode).toBe(500);
+            expect(mockAxiosPost).not.toHaveBeenCalled();
+        });
+
+        it("answers 404 when the order is unknown or not the user's", async () => {
+            mockAxiosPost.mockResolvedValueOnce({
+                data: { result: { code: 12, message: 'forbidden' } }
+            });
+
+            const res = await fetchSheet(
+                'Einsendung.pdf',
+                cookieFor('Einsendung.pdf', linkToken('order7'))
+            );
+
+            expect(res.statusCode).toBe(404);
+            expect(res._getString()).toContain('nicht gefunden');
+        });
+
+        it('answers 500 with a readable text when Parse fails', async () => {
+            mockAxiosPost.mockRejectedValueOnce(new Error('Parse down'));
+
+            const res = await fetchSheet(
+                'Einsendung.pdf',
+                cookieFor('Einsendung.pdf', linkToken('order7'))
+            );
+
+            expect(res.statusCode).toBe(500);
+            expect(res.getHeader('Content-Type')).toBe(
+                'text/plain; charset=utf-8'
+            );
         });
     });
 

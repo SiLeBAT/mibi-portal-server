@@ -51,6 +51,26 @@ describe('validateToken whitelist', () => {
         expect(calls).toEqual([[]]);
     });
 
+    it('lets a Probenbegleitschein link through without a JWT', async () => {
+        // Opened by the browser as a plain link; the link token in the path
+        // is checked by the controller.
+        const calls = await runGuard(
+            '/v2/orders/sample-sheets/Proben%20L%C3%A4bor%20(2).pdf'
+        );
+
+        expect(calls).toEqual([[]]);
+    });
+
+    it.each(['/v2/orders/sample-sheets', '/v2/orders/sample-sheets/a/b.pdf'])(
+        'still guards %s',
+        async url => {
+            const calls = await runGuard(url);
+
+            expect(calls).toHaveLength(1);
+            expect(calls[0][0]).toBeInstanceOf(Error);
+        }
+    );
+
     it('still guards a route that is not whitelisted', async () => {
         const calls = await runGuard('/v2/samples/submitted');
 

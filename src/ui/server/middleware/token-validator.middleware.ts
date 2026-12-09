@@ -20,6 +20,10 @@ function validateToken(apiRoute: string, secret: string) {
         apiRoute + '/samples',
         apiRoute + '/orders',
         apiRoute + '/orders/samples-with-results',
+        apiRoute + '/orders/sample-sheet-links',
+        // Opened by the browser as a plain link, authenticated by the link
+        // cookie of the order (see sample-sheet-link.ts).
+        new RegExp('^' + apiRoute + '/orders/sample-sheets/[^/]+$'),
         // Authenticated by a shared API key in the api-key middleware, not by
         // a user JWT, so it bypasses the blanket expressjwt guard.
         apiRoute + '/orders/results',
