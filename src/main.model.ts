@@ -16,11 +16,6 @@ export interface ParseConnectionConfiguration {
     serverURL: string;
     appId: string;
     masterKey: string;
-    host: string;
-    database: string;
-    username: string;
-    password: string;
-    authDatabase: string;
 }
 
 export interface GeneralConfiguration {

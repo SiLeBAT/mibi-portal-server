@@ -2,7 +2,7 @@
 
 `mibi-schema.json` in this folder is the single source of truth for the MiBi-Portal database schema. It is applied with the [Parse Defined Schema](https://docs.parseplatform.org/defined-schema/guide/) mechanism:
 
-- **Classes:** which classes (MongoDB collections) exist.
+- **Classes:** which classes (MongoDB collections, Postgres tables) exist.
 - **Fields:** the fields of each class, with type, `required` and `defaultValue`.
 - **Class Level Permissions (CLPs):** who may read and change each class.
 - **Indexes:** non-unique indexes only.
@@ -16,7 +16,7 @@ Schema changes are made in this file and **not** in the Parse Dashboard.
 1. Parse initialises the database and creates its own system indexes (e.g. on `_User`).
 2. **Schema migration:** Parse compares every class in `mibi-schema.json` with the database and adjusts the database according to the options below. The log shows `Running Migrations` and `Running Migrations Completed`.
 3. The cloud code (mibi-parse-cloud) is loaded. Every class therefore exists before any cloud module runs.
-4. The MiBi server registers the Parse entity subclasses (`persistence/data-store/parse/entities`) and creates the unique indexes (`persistence/data-store/parse/unique-indexes.ts`).
+4. The MiBi server registers the Parse entity subclasses (`persistence/data-store/parse/entities`) and makes `users.email` unique (`persistence/data-store/parse/unique-indexes.ts`), through the storage adapter of the embedded Parse Server.
 
 If the migration fails while `NODE_ENV=production`, Parse exits the process (`process.exit(1)`) and pm2 restarts it. The same happens if the database schema cannot be read within 20 seconds. In other environments the error is only logged.
 
@@ -97,7 +97,13 @@ Change them in `mibi-schema.json` and restart. Never change CLPs only in the Das
 
 Add it under `indexes` of the class, e.g. `"plz_index": { "plz": 1 }`. The indexed field must be defined in `fields` of the same class, otherwise the migration fails with `Field ... does not exist, cannot add index`.
 
-**Unique indexes cannot be defined here.** The Parse index format has no `unique` option. Unique indexes are created in `persistence/data-store/parse/unique-indexes.ts` (currently `users.email_idx` and `users.sub_idx`). Never add an index with the same name to `mibi-schema.json`: on a fresh database Parse would create it as non-unique first, and the later unique index would then fail.
+**Unique indexes cannot be defined here.** The Parse index format has no `unique` option. Unique indexes are created in `persistence/data-store/parse/unique-indexes.ts` with Parse's adapter method `ensureUniqueness`, which works on Mongo and Postgres. Today that is only `users.email` (case-sensitive). Its name depends on the database:
+
+- Postgres: `users_unique_email`.
+- Mongo, fresh database: `email_1` (sparse).
+- Mongo, existing database: the older `email_idx` (non-sparse), created by the previous raw-Mongo code. Creating `email_1` next to it fails with a logged error, and `email_idx` keeps enforcing uniqueness.
+
+Index creation failing at boot is logged, not fatal. Never add an index on `users.email` to `mibi-schema.json`: on a fresh database Parse would create it as non-unique first, and the unique index would then fail.
 
 ## What is deliberately not in the file
 
@@ -105,7 +111,7 @@ The file was created from a Parse Dashboard export of the current database schem
 
 - **Default fields** `objectId`, `createdAt`, `updatedAt` and `ACL`, and the `_id_` index. Parse manages them itself.
 - **Parse's own `_User` and `_Role` indexes** (`username_1`, `email_1`, `case_insensitive_*`, `_email_verify_token`, `_perishable_token`, `_auth_data_anonymous_id`, `name_1`). Parse creates them itself. `_auth_data_anonymous_id` would also break the migration on a fresh database, because its field is not defined.
-- **`users.email_idx`.** It is a unique index; see above.
+- **The unique index on `users.email`.** See "Add an index" above.
 
 ## Known gaps
 
@@ -114,7 +120,8 @@ The file was created from a Parse Dashboard export of the current database schem
   - `users.sub` and `users.instituteId`
 
   With the current options this does no harm: the server adds them at runtime with a master-key save. They must be added to the file before `deleteExtraFields` or `lockSchemas` is switched on.
-- **Two indexes are unique in the database but not in the file:** `analysisprocedures.key_idx` and `dbversioninfos.dbName_idx`. On a fresh database they would be created as non-unique. Both classes are no longer used.
+- **Two indexes are unique in an existing Mongo database but not in the file:** `analysisprocedures.key_idx` and `dbversioninfos.dbName_idx`. On a fresh database (and on Postgres) they are created as non-unique. That is deliberate: nothing writes either class.
+- **`_User.keycloakSub` is not unique.** It gets a unique index, the same way as `users.email`, when Keycloak ships.
 
 ## Possible future configuration
 
@@ -126,7 +133,7 @@ To make the file a strict single source of truth, where the database always matc
 | `lockSchemas` | Any schema change at runtime is rejected. A save with an unknown field fails with an error instead of quietly adding the field. | Code that writes a field missing from the file breaks. |
 | `deleteExtraFields` | Fields that are not in the file are deleted from the database, **including their data in every row** (`$unset`). | Data loss, which can't be undone. Parse recommends it only for development. |
 | `recreateModifiedFields` | Fields whose type differs from the file are deleted and created again with the new type, **losing their data**. | Data loss, which can't be undone. Parse recommends it only for development. |
-| `keepUnknownIndexes: false` | Indexes that are not in the file are deleted. | The unique indexes from `unique-indexes.ts` and any index created by hand would be dropped. Not recommended while unique indexes are created outside the file. |
+| `keepUnknownIndexes: false` | Indexes that are not in the file are deleted. | The unique index on `users.email` from `unique-indexes.ts` and any index created by hand would be dropped. Not recommended while unique indexes are created outside the file. |
 
 Classes are never deleted, whatever the options are.
 

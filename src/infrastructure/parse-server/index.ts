@@ -4,6 +4,7 @@ import config from 'config';
 import express from 'express';
 import { ParseServer } from 'parse-server';
 import { logger } from './../../aspects';
+import { UniquenessAdapter } from '../persistence/data-store/parse/unique-indexes';
 import schemaDefinitions from './mibi-schema.json';
 
 interface ParseServerConfig extends Record<string, unknown> {
@@ -41,7 +42,21 @@ const parseConfig = {
 };
 const server = new ParseServer(parseConfig);
 
-export async function startParseServer() {
+// The parts of Parse Server's internal config read here. ParseServer types its
+// `config` as `any`, so this pins down what we rely on.
+interface ParseServerInternals {
+    config: {
+        databaseController: {
+            adapter: UniquenessAdapter;
+        };
+    };
+}
+
+/**
+ * Starts the embedded Parse Server and returns its storage adapter (Mongo or
+ * Postgres, picked by databaseURI), for work Parse has no public API for.
+ */
+export async function startParseServer(): Promise<UniquenessAdapter> {
     // Holds Parse API requests arriving before server.start() completes.
     // Cloud code fires async queries during server.start(), but server.app
     // is only available after start() resolves. This middleware queues those
@@ -78,4 +93,7 @@ export async function startParseServer() {
 
     // Signal readiness — held requests are now forwarded to server.app.
     resolveParseReady();
+
+    return (server as unknown as ParseServerInternals).config.databaseController
+        .adapter;
 }

@@ -10,7 +10,8 @@ import {
     MailService,
     createMailService,
     createParseDataStore,
-    createPersistenceRepositories
+    createPersistenceRepositories,
+    UniquenessAdapter
 } from '../../infrastructure/ports';
 import {
     AppConfiguration,
@@ -39,8 +40,13 @@ export interface AppComposition {
 
 /**
  * Composition root: constructs the full object graph by hand (no DI container).
+ *
+ * `storageAdapter` is the database adapter of the embedded Parse Server
+ * (Mongo or Postgres, picked by its databaseURI).
  */
-export async function initialiseServices(): Promise<AppComposition> {
+export async function initialiseServices(
+    storageAdapter: UniquenessAdapter
+): Promise<AppComposition> {
     const serverConfig: ServerConfiguration =
         configurationService.getServerConfiguration();
     const generalConfig: GeneralConfiguration =
@@ -68,16 +74,14 @@ export async function initialiseServices(): Promise<AppComposition> {
         );
     }
 
-    await createParseDataStore({
-        serverURL: parseConnectionConfig.serverURL,
-        appId: parseConnectionConfig.appId,
-        masterKey: parseConnectionConfig.masterKey,
-        host: parseConnectionConfig.host,
-        database: parseConnectionConfig.database,
-        username: parseConnectionConfig.username,
-        password: parseConnectionConfig.password,
-        authDatabase: parseConnectionConfig.authDatabase
-    });
+    await createParseDataStore(
+        {
+            serverURL: parseConnectionConfig.serverURL,
+            appId: parseConnectionConfig.appId,
+            masterKey: parseConnectionConfig.masterKey
+        },
+        storageAdapter
+    );
 
     const repositories = createPersistenceRepositories();
 

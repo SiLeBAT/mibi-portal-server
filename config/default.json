@@ -30,9 +30,7 @@
     "parseConnection": {
       "serverURL": "",
       "appId": "",
-      "masterKey": "",
-      "host": "localhost:27017",
-      "database": ""
+      "masterKey": ""
     },
     "mail": {
         "fromAddress": "",

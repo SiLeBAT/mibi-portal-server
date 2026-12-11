@@ -19,9 +19,7 @@
     "parseConnection": {
       "serverURL": "",
       "appId": "",
-      "masterKey": "",
-      "host": "",
-      "database": ""
+      "masterKey": ""
     },
     "mail": {
         "fromAddress": "",

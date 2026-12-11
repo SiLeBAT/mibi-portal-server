@@ -1,72 +1,41 @@
-import { MongoClient } from 'mongodb';
 import { logger } from './../../../../aspects';
 import { SCHEMA_FIELDS as USER_FIELDS } from './entities/user.entity';
-import { ParseConnectionInfo } from './parse-data-store';
 
-// Parse schema definitions (mibi-schema.json) cannot express unique indexes,
-// so they are created directly in MongoDB.
-async function createUniqueIndex(
-    dbConfig: ParseConnectionInfo,
-    client: MongoClient
-): Promise<boolean> {
-    const indices: {
-        collection: string;
-        field: string;
-        sparse?: boolean;
-    }[] = [
-        {
-            collection: USER_FIELDS.className,
-            field: USER_FIELDS.email
-        },
-        {
-            collection: USER_FIELDS.className,
-            field: USER_FIELDS.sub,
-            sparse: true
-        }
-    ];
-
-    await client.connect();
-
-    const db = client.db(dbConfig.authDatabase);
-
-    const result = await Promise.all(
-        indices.map(async entry => {
-            const collection = db.collection(entry.collection);
-            const indexName = await collection.createIndex(
-                {
-                    [entry.field]: 1
-                },
-                {
-                    unique: true,
-                    sparse: entry.sparse ?? false,
-                    name: `${entry.field}_idx`
-                }
-            );
-            logger.info(`Index created: ${indexName}`);
-            return;
-        })
-    ).then(
-        () => true,
-        () => false
-    );
-
-    return result;
+/**
+ * The part of Parse Server's storage adapter (Mongo or Postgres) used here.
+ * `ensureUniqueness` is internal Parse API, so keep the surface minimal.
+ */
+export interface UniquenessAdapter {
+    ensureUniqueness(
+        className: string,
+        schema: { fields: Record<string, { type: string }> },
+        fieldNames: string[]
+    ): Promise<unknown>;
 }
 
-export async function createUniqueIndexes(
-    dbConfig: ParseConnectionInfo
+// Parse schema definitions (mibi-schema.json) cannot express unique indexes,
+// so they are created through the storage adapter of the embedded Parse
+// Server. This works on both databases:
+// - Postgres: unique index "users_unique_email" (NULLs are distinct).
+// - Mongo: sparse unique index "email_1". On an existing database the old
+//   "email_idx" conflicts with it; the error is logged and "email_idx" keeps
+//   enforcing uniqueness.
+// The index is case-sensitive, as it has always been.
+//
+// A failure is logged, not fatal. The copy script refuses duplicate emails up
+// front, and the migration verifier checks that the index exists.
+export async function ensureUniqueIndexes(
+    adapter: UniquenessAdapter
 ): Promise<void> {
-    logger.info('Creating unique indices');
-    const url = `mongodb://${dbConfig.host}/${dbConfig.authDatabase}`;
-    const client = new MongoClient(url);
-    await createUniqueIndex(dbConfig, client)
-        .then(() => {
-            logger.info('Creating unique indices done');
-            return;
-        })
-        .catch(error => {
-            logger.error(' error creating unique indices: ', error);
-            return;
-        })
-        .finally(async () => client.close());
+    logger.info('Ensuring unique index on users.email');
+    try {
+        await adapter.ensureUniqueness(
+            USER_FIELDS.className,
+            { fields: { [USER_FIELDS.email]: { type: 'String' } } },
+            [USER_FIELDS.email]
+        );
+        logger.info('Unique index on users.email is in place');
+    } catch (error) {
+        logger.error('Unable to ensure unique index on users.email', error);
+    }
 }

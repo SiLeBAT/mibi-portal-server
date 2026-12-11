@@ -2,29 +2,17 @@ import ParseDefault, * as Parse from 'parse/node';
 import { DataStore } from '../../model/data-store.model';
 import { logger } from './../../../../aspects';
 import { registerEntities } from './entities';
-import { createUniqueIndexes } from './unique-indexes';
+import { ensureUniqueIndexes, UniquenessAdapter } from './unique-indexes';
 
 export interface ParseConnectionInfo {
     serverURL: string;
     appId: string;
     masterKey: string;
-    host: string;
-    database: string;
-    username: string;
-    password: string;
-    authDatabase: string;
 }
 
 class ParseDataStore implements DataStore {
     constructor(parseConnectionInfo: ParseConnectionInfo) {
-        const logString =
-            '{ "host":"' +
-            parseConnectionInfo.host +
-            '", "authDB":"' +
-            parseConnectionInfo.authDatabase +
-            '", "db":"' +
-            parseConnectionInfo.database +
-            '" }';
+        const logString = `{ "serverURL":"${parseConnectionInfo.serverURL}" }`;
 
         ParseDefault.initialize(
             parseConnectionInfo.appId,
@@ -36,23 +24,24 @@ class ParseDataStore implements DataStore {
 
         Parse.Schema.all()
             .then(() => {
-                logger.info('Connected to DB', logString);
+                logger.info('Connected to Parse Server', logString);
                 return;
             })
             .catch((error: Parse.Error) => {
                 throw new Error(
-                    `Unable to connect to DB. ${logString} error=${error.message}`
+                    `Unable to connect to Parse Server. ${logString} error=${error.message}`
                 );
             });
     }
 }
 
 export async function createDataStore(
-    parseConnectionInfo: ParseConnectionInfo
+    parseConnectionInfo: ParseConnectionInfo,
+    storageAdapter: UniquenessAdapter
 ): Promise<DataStore> {
     logger.info('Creating parse datastore');
     const dataStore = new ParseDataStore(parseConnectionInfo);
     registerEntities();
-    await createUniqueIndexes(parseConnectionInfo);
+    await ensureUniqueIndexes(storageAdapter);
     return dataStore;
 }
