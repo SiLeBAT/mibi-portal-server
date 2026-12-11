@@ -1,0 +1,25 @@
+# Local Postgres for running MiBi-Portal's Parse Server on Postgres.
+# Development only: credentials are fixed and the port is published on the host.
+# Usage: see README.md in this folder.
+name: mibi-postgres
+
+services:
+    postgres:
+        image: postgres:17
+        environment:
+            POSTGRES_DB: mibiportal
+            POSTGRES_USER: mibi
+            POSTGRES_PASSWORD: mibi-local-dev
+        ports:
+            # 5433, not 5432, so it doesn't clash with a native Postgres.
+            - '5433:5432'
+        volumes:
+            - pgdata:/var/lib/postgresql/data
+        healthcheck:
+            test: ['CMD-SHELL', 'pg_isready -U mibi -d mibiportal']
+            interval: 5s
+            timeout: 5s
+            retries: 10
+
+volumes:
+    pgdata:

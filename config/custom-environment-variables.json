@@ -11,6 +11,9 @@
     "dataStore": {
         "dataDir": "MIBI_DATA_DIR"
     },
+    "parseServer": {
+        "databaseURI": "MIBI_DATABASE_URI"
+    },
     "mail": {
         "fromAddress": "MIBI_MAIL_FROM",
         "replyToAddress": "MIBI_MAIL_REPLY"
