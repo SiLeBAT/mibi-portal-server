@@ -54,14 +54,35 @@ sends unquoted arrives as a number.
 ### Getting sample objectIds
 
 The objectIds in the example file are test data and will not exist in your
-database. Real ones come from the read endpoint, as `samples[].id`:
+database. Real ones come from the read endpoint, as `samples[].id`.
+
+Unlike the results import, this endpoint is protected like every other route of
+the portal: it needs the JWT of a logged-in user and a CSRF token. The CSRF token
+comes as the `XSRF-TOKEN` cookie of any GET request and has to be sent back both
+as that cookie and, up to the `|` (`%7C`), in the `X-XSRF-TOKEN` header:
 
 ```bash
-curl --silent -X POST "${MIBI_API_URL}/v2/orders/samples-with-results" \
+# 1. Fetch a CSRF cookie into a temporary cookie jar
+JAR=$(mktemp)
+curl --silent --cookie-jar "$JAR" "${MIBI_API_URL}/v2/info" > /dev/null
+XSRF=$(awk '$6 == "XSRF-TOKEN" { print $7 }' "$JAR" | sed 's/%7C.*//')
+
+# 2. Read the samples of an order
+curl --show-error --silent \
+     -X POST "${MIBI_API_URL}/v2/orders/samples-with-results" \
+     --cookie "$JAR" \
      -H 'Content-Type: application/json' \
+     -H "X-XSRF-TOKEN: ${XSRF}" \
      -H "Authorization: Bearer ${JWT}" \
-     -d '{"orderId":"<order objectId>"}'
+     --data-binary '{"orderId":"<order objectId>"}'
+
+# 3. Remove the cookie jar
+rm "$JAR"
 ```
+
+`${JWT}` is the token of a user who may read that order. Without the CSRF token
+the request is answered with `403 Invalid CSRF token`. The cookie jar is created
+with `mktemp` outside the repository, so no cookie file can end up in a commit.
 
 ## The API key
 
@@ -87,6 +108,7 @@ export MIBI_RESULTS_API_KEY='<the key>'
 |---|---|---|
 | `MIBI_API_URL` | `http://localhost:3000` | Portal base URL. The same variable the integration tests use. |
 | `MIBI_RESULTS_API_KEY` | — | The API key, when you reference it instead of pasting it. |
+| `JWT` | — | Only for reading sample objectIds: the token of a logged-in user. |
 
 Host URLs: qa is `https://epilab-dev.bfr.berlin`, production is
 `https://mibi-portal.bfr.bund.de`.
@@ -96,9 +118,10 @@ Host URLs: qa is `https://epilab-dev.bfr.berlin`, production is
 Three variants of the same request. They differ only in where the key and the
 payload come from.
 
-```bash
-export MIBI_RESULTS_API_KEY='<the key>'
+**Variant 1** — key from the exported `MIBI_RESULTS_API_KEY` (see
+[The API key](#the-api-key)), payload from the example file:
 
+```bash
 curl --show-error --silent \
      -X POST "${MIBI_API_URL:-http://localhost:3000}/v2/orders/results" \
      -H 'Content-Type: application/json' \
@@ -106,9 +129,9 @@ curl --show-error --silent \
      --data-binary @scripts/data/results.example.json
 ```
 
-or without exporting the environment variable MIBI_RESULTS_API_KEY
-
-the results data are read in from a json file, you must be located relative to the path to the file:
+**Variant 2** — key typed into the command, payload from the example file. The
+file path is relative to the current directory, so run it from the repository
+root:
 
 ```bash
 curl --show-error --silent \
@@ -118,13 +141,14 @@ curl --show-error --silent \
      --data-binary @scripts/data/results.example.json
 ```
 
-or the results json is added directly to the body of the curl request:
+**Variant 3** — key typed into the command, payload written directly into the
+command:
 
 ```bash
 curl --show-error --silent \
      -X POST "http://localhost:3000/v2/orders/results" \
      -H 'Content-Type: application/json' \
-     -H "X-MiBi-Api-Key: <Api Key>" \
+     -H "X-MiBi-Api-Key: <the key>" \
      --data-binary @- <<'JSON'
 [
   {
